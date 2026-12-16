@@ -189,6 +189,7 @@ type InteractSectionId =
   | 'fishing'
   | 'treat'
   | 'piano'
+  | 'wooden-fish'
   | 'companionMode'
   | SystemAccordionSectionId;
 
@@ -209,6 +210,7 @@ const DEFAULT_INTERACT_COLLAPSED: Record<InteractSectionId, boolean> = {
   fishing: true,
   treat: true,
   piano: true,
+  'wooden-fish': true,
   companionMode: true,
   sysInput: true,
   sysAudio: true,
@@ -613,6 +615,22 @@ const tileFishingSubEl = document.getElementById('tile-fishing-sub') as HTMLSpan
 const tileModeTreatEl = document.getElementById('tile-mode-treat') as HTMLDivElement | null;
 const btnTileTreatEl = document.getElementById('btn-tile-treat') as HTMLButtonElement | null;
 const tileTreatSubEl = document.getElementById('tile-treat-sub') as HTMLSpanElement | null;
+const tileModeWoodenFishEl = document.getElementById('tile-mode-wooden-fish') as HTMLDivElement | null;
+const WOODEN_FISH_RATIO_PRESETS = [10, 20, 50, 100];
+let woodenFishActive = false; // 敲木鱼场景激活态（来自主窗口 kuro-wooden-fish-state）
+let woodenFishKeysOn = true; // 击键是否折算功德
+let woodenFishKeysPerMerit = 50; // 每点功德需要的击键数
+
+/** 当前击键数对应的档位（取最接近的一档，用于高亮分段按钮）。 */
+function nearestWoodenFishRatio(): number {
+  let best = WOODEN_FISH_RATIO_PRESETS[0];
+  for (const preset of WOODEN_FISH_RATIO_PRESETS) {
+    if (Math.abs(preset - woodenFishKeysPerMerit) < Math.abs(best - woodenFishKeysPerMerit)) {
+      best = preset;
+    }
+  }
+  return best;
+}
 const tileModePianoEl = document.getElementById('tile-mode-piano') as HTMLDivElement | null;
 const btnTilePianoEl = document.getElementById('btn-tile-piano') as HTMLButtonElement | null;
 const tilePianoTitleEl = document.getElementById('tile-piano-title') as HTMLSpanElement | null;
@@ -1287,7 +1305,7 @@ function syncFishingUI(): void {
   const activeFlavor: FishingTreatFlavor = normalizeTreatFlavor(settings.treatFlavor);
 
   if (tabFishingLiveDotEl) {
-    tabFishingLiveDotEl.classList.toggle('hidden', !fishingState.active && !cafeActive && !pianoActive);
+    tabFishingLiveDotEl.classList.toggle('hidden', !fishingState.active && !cafeActive && !pianoActive && !woodenFishActive);
   }
 
   if (fishingCardEl) {
@@ -1386,6 +1404,34 @@ function syncFishingUI(): void {
   if (tileFishingSubEl) {
     tileFishingSubEl.textContent = castsSummaryText;
   }
+
+  // Hero Tile: Wooden Fish（与钓鱼入口同样的激活态同步）
+  const btnTileWoodenFishEl = document.getElementById('btn-tile-wooden-fish') as HTMLButtonElement | null;
+  const tileWoodenFishTitleEl = document.getElementById('tile-wooden-fish-title') as HTMLSpanElement | null;
+  if (tileModeWoodenFishEl) {
+    tileModeWoodenFishEl.classList.toggle('is-active', woodenFishActive);
+  }
+  if (btnTileWoodenFishEl) {
+    btnTileWoodenFishEl.setAttribute('aria-pressed', woodenFishActive ? 'true' : 'false');
+  }
+  if (tileWoodenFishTitleEl) {
+    tileWoodenFishTitleEl.textContent = woodenFishActive
+      ? t('menu.tile_wooden_fish_active')
+      : t('menu.tile_wooden_fish_title');
+  }
+
+  // Wooden Fish settings drawer: keystroke-to-merit switch + keystrokes per merit
+  setToggleSwitch('sw-wooden-fish-keys', woodenFishKeysOn);
+  const wfRatioRowEl = document.getElementById('wooden-fish-ratio-row');
+  if (wfRatioRowEl) wfRatioRowEl.classList.toggle('is-disabled', !woodenFishKeysOn);
+  const wfNearest = nearestWoodenFishRatio();
+  document.querySelectorAll<HTMLButtonElement>('[data-wfratio]').forEach((btn) => {
+    const ratio = Number(btn.dataset.wfratio);
+    btn.textContent = t('woodenFish.ratio_unit', { n: ratio });
+    btn.classList.toggle('active', ratio === wfNearest);
+    btn.setAttribute('aria-checked', ratio === wfNearest ? 'true' : 'false');
+    btn.disabled = !woodenFishKeysOn;
+  });
 
   document.querySelectorAll<HTMLButtonElement>('[data-fishrule]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.fishrule === ruleMode);
@@ -1702,6 +1748,9 @@ function syncInteractCollapseUI(): void {
       'is-drawer-open',
       !isNonCatBreedId(settings.catBreed) && !interactCollapsed.treat,
     );
+  }
+  if (tileModeWoodenFishEl) {
+    tileModeWoodenFishEl.classList.toggle('is-drawer-open', !interactCollapsed['wooden-fish']);
   }
   if (tileModePianoEl) {
     tileModePianoEl.classList.toggle('is-drawer-open', !interactCollapsed.piano);
@@ -2399,10 +2448,18 @@ async function bootstrap(): Promise<void> {
         }
         const nextCollapsed = !interactCollapsed[section];
         interactCollapsed[section] = nextCollapsed;
-        // Keep the 4 top Hero inline drawers mutually exclusive so Interact tab stays ultra clean
-        if (!nextCollapsed && (section === 'fishing' || section === 'treat' || section === 'piano' || section === 'companionMode')) {
+        // Keep the 5 top Hero inline drawers mutually exclusive so Interact tab stays ultra clean
+        if (
+          !nextCollapsed &&
+          (section === 'fishing' ||
+            section === 'treat' ||
+            section === 'wooden-fish' ||
+            section === 'piano' ||
+            section === 'companionMode')
+        ) {
           if (section !== 'fishing') interactCollapsed.fishing = true;
           if (section !== 'treat') interactCollapsed.treat = true;
+          if (section !== 'wooden-fish') interactCollapsed['wooden-fish'] = true;
           if (section !== 'piano') interactCollapsed.piano = true;
           if (section !== 'companionMode') interactCollapsed.companionMode = true;
         }
@@ -2428,7 +2485,7 @@ async function bootstrap(): Promise<void> {
     }
 
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-emotion], [data-treatflavor], [data-fishrule], [data-fishreel], [data-fishplay], [data-breed], [data-rendermode], [data-collar], [data-tagmat], [data-headphonemode], [data-tabletmode], [data-gamepadmode], [data-eyegazemode], [data-hoverfade], [data-hudmode], [data-kblayout], [data-kborient], [data-pointer], [data-finish], [data-tailmode], [data-fpscap], [data-livechroma]',
+      '[data-action], [data-emotion], [data-treatflavor], [data-fishrule], [data-fishreel], [data-fishplay], [data-wfratio], [data-breed], [data-rendermode], [data-collar], [data-tagmat], [data-headphonemode], [data-tabletmode], [data-gamepadmode], [data-eyegazemode], [data-hoverfade], [data-hudmode], [data-kblayout], [data-kborient], [data-pointer], [data-finish], [data-tailmode], [data-fpscap], [data-livechroma]',
     );
     if (!target) return;
 
@@ -2455,6 +2512,17 @@ async function bootstrap(): Promise<void> {
         fishingState.playMode = fishPlayAttr;
         syncFishingUI();
         void sendFishingCommand({ action: 'set-play-mode', mode: fishPlayAttr });
+        return;
+      }
+
+      const wfRatioAttr = target.dataset.wfratio;
+      if (wfRatioAttr) {
+        const ratio = Number(wfRatioAttr);
+        if (Number.isFinite(ratio)) {
+          woodenFishKeysPerMerit = ratio;
+          syncFishingUI();
+          void sendFishingCommand({ action: 'wooden-fish-set-ratio', keysPerMerit: ratio });
+        }
         return;
       }
 
@@ -2774,6 +2842,15 @@ async function bootstrap(): Promise<void> {
           break;
         case 'toggle-fishing':
           void sendFishingCommand({ action: fishingState.active ? 'stop' : 'start' });
+          break;
+        case 'toggle-wooden-fish':
+          if (isNonCatBreedId(settings.catBreed) || isOpenCharacterSkinId(settings.catBreed)) break;
+          void sendFishingCommand({ action: 'wooden-fish-toggle' });
+          break;
+        case 'toggle-wooden-fish-keys':
+          woodenFishKeysOn = !woodenFishKeysOn;
+          syncFishingUI();
+          void sendFishingCommand({ action: 'wooden-fish-set-keys', enabled: woodenFishKeysOn });
           break;
         case 'toggle-cafe':
           if (settings.catBreed === 'dafeiyu' || isOpenCharacterSkinId(settings.catBreed)) break;
@@ -3276,6 +3353,7 @@ async function bootstrap(): Promise<void> {
         interactCollapsed[sec] = sec !== qSysAcc;
       }
     }
+    if (params.get('woodenFish') === '1') interactCollapsed['wooden-fish'] = false;
     if (params.get('admin') === '1') adminStatus = { supported: true, elevated: false };
     const qFed = params.get('fed');
     if (qFed !== null && Number.isFinite(Number(qFed))) {
@@ -3911,6 +3989,21 @@ async function bootstrap(): Promise<void> {
       }
     })
     .catch(() => {});
+
+  await listen<{ active?: boolean; todayMerit?: number; autoFromKeys?: boolean; keysPerMerit?: number }>(
+    'kuro-wooden-fish-state',
+    (ev) => {
+      woodenFishActive = Boolean(ev?.payload?.active);
+      if (typeof ev?.payload?.autoFromKeys === 'boolean') {
+        woodenFishKeysOn = ev.payload.autoFromKeys;
+      }
+      const ratio = Math.round(Number(ev?.payload?.keysPerMerit));
+      if (Number.isFinite(ratio) && ratio > 0) {
+        woodenFishKeysPerMerit = Math.max(10, Math.min(500, ratio));
+      }
+      syncFishingUI();
+    },
+  );
 
   await listen<{ active?: boolean; todayCups?: number }>('kuro-cafe-state', (ev) => {
     cafeActive = Boolean(ev.payload?.active);

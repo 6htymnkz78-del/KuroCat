@@ -1449,6 +1449,11 @@ html.win7-ulw-mode .floating-side-menu.scheme-a-menu {
   display: none !important;
 }
 
+.setting-row.is-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .setting-label {
   font-size: 11.8px;
   color: #e2e5ec;
@@ -1487,6 +1492,17 @@ html.win7-ulw-mode .floating-side-menu.scheme-a-menu {
   display: grid;
   width: 100%;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.seg-control.seg-4.seg-wf-ratio {
+  display: inline-flex;
+  width: auto;
+  max-width: 66%;
+}
+
+.seg-control.seg-wf-ratio .seg-btn {
+  flex: 1 1 auto;
+  padding: 4px 7px;
 }
 
 .seg-btn {
