@@ -1,0 +1,57 @@
+name: Wooden Fish - Sync Upstream
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      head: ${{ steps.sync.outputs.head }}
+      upstream: ${{ steps.sync.outputs.upstream }}
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Rebase wooden fish patch onto latest upstream
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "kurocat-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/qianyiai/KuroCat.git
+          git fetch upstream main
+          git fetch origin refs/tags/woodenfish-source:refs/tags/woodenfish-source
+
+          SRC=woodenfish-source
+          BASE="$(git rev-parse "$SRC^")"
+          UP="$(git rev-parse upstream/main)"
+
+          mapfile -t FILES < <(git diff --name-only "$BASE" "$SRC")
+          echo "wooden fish files: ${#FILES[@]}"
+
+          # Safety: refuse to silently overwrite any file upstream also changed.
+          CHANGED="$(git diff --name-only "$BASE" "$UP" -- "${FILES[@]}" || true)"
+          if [[ -n "$CHANGED" ]]; then
+            echo "::error::Upstream changed wooden-fish files; manual merge required:"
+            echo "$CHANGED"
+            exit 2
+          fi
+
+          git reset --hard "$UP"
+          git checkout "$SRC" -- "${FILES[@]}"
+          git add -A
+          MSG="$(git log -1 --format=%B "$SRC")"
+          git commit -m "$MSG"
+          git push --force origin HEAD:feat/wooden-fish-scene
+
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "upstream=$UP" >> "$GITHUB_OUTPUT"
+          echo "Synced: $UP -> $(git rev-parse HEAD), ${#FILES[@]} files"
